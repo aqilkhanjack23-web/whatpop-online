@@ -1,8 +1,8 @@
-
 import { useEffect, useState } from 'react'
 
 type Rarity = 'N' | 'R' | 'SR' | 'SSR'
 type Shape = 'potato' | 'long' | 'wide' | 'tall' | 'round' | 'carrot' | 'pear' | 'bumpy'
+
 type Character = {
   id: number
   name: string
@@ -11,6 +11,7 @@ type Character = {
   rarity: Rarity
   quote: string
 }
+
 type SaveData = {
   seeds: number
   draws: number
@@ -221,8 +222,8 @@ function CharacterArt({ character, size = 100 }: {
 
 type Stage = {
   name: string
-  enemy: string
-  boss: string
+  enemyId: number
+  bossId: number
   reward: number
   enemyHp: number
   bossHp: number
@@ -231,9 +232,9 @@ type Stage = {
 
 const stages: Stage[] = [
   {
-    name: 'POTATO FOREST',
-    enemy: '森のスライム',
-    boss: '巨大きのこボス',
+    name: 'VEGETABLE FOREST',
+    enemyId: 15,
+    bossId: 67,
     reward: 60,
     enemyHp: 3,
     bossHp: 8,
@@ -241,17 +242,17 @@ const stages: Stage[] = [
   },
   {
     name: 'ROTTEN CAVE',
-    enemy: '洞窟モンスター',
-    boss: '腐敗キング',
+    enemyId: 79,
+    bossId: 76,
     reward: 100,
     enemyHp: 4,
     bossHp: 10,
     background: 'linear-gradient(#82749a 0 65%,#43364e 65%)'
   },
   {
-    name: 'GOLDEN CASTLE',
-    enemy: 'ゴールドガード',
-    boss: '黄金ドラゴン',
+    name: 'GOLDEN GARDEN',
+    enemyId: 1,
+    bossId: 72,
     reward: 160,
     enemyHp: 5,
     bossHp: 12,
@@ -328,6 +329,7 @@ function App() {
 
   function claimMission(id: string, reward: number) {
     if (!isMissionComplete(id) || save.claimed.includes(id)) return
+
     setSave(prev => ({
       ...prev,
       seeds: prev.seeds + reward,
@@ -338,31 +340,38 @@ function App() {
 
   function getRandomCharacter(): Character {
     const roll = Math.random() * 100
+
     if (roll < 0.1) return characters[79]
     if (roll < 0.6) return characters[1]
+
     if (roll < 70.6) {
       const pool = characters.filter(c => c.rarity === 'N')
       return pool[Math.floor(Math.random() * pool.length)]
     }
+
     if (roll < 94.6) {
       const pool = characters.filter(c => c.rarity === 'R')
       return pool[Math.floor(Math.random() * pool.length)]
     }
+
     const pool = characters.filter(c => c.rarity === 'SR')
     return pool[Math.floor(Math.random() * pool.length)]
   }
 
   function draw(amount: number) {
     const cost = amount * 10
+
     if (save.seeds < cost) {
       setMessage('種が足りないよ！ミッションで集めよう。')
       return
     }
+
     if (opening || capsuleOpen) return
 
     setOpening(true)
     setCapsuleOpen(false)
     setLastResults([])
+
     const results = Array.from({ length: amount }, () => getRandomCharacter())
     const alreadyOwned = new Set(save.owned)
     let duplicates = 0
@@ -376,6 +385,7 @@ function App() {
     const golden = results.find(c => c.id === 1)
     const sr = results.find(c => c.rarity === 'SR')
     const featured = special || golden || sr || results[0]
+
     setPreviewCharacter(featured)
     setCapsuleStyle(
       special ? 'rotten' :
@@ -394,12 +404,14 @@ function App() {
         setLastResults(results)
         setPreviewCharacter(null)
         setCapsuleOpen(false)
+
         setSave(prev => ({
           ...prev,
           seeds: prev.seeds - cost + duplicates * 5,
           draws: prev.draws + amount,
           owned: [...new Set([...prev.owned, ...results.map(c => c.id)])]
         }))
+
         if (special) setMessage(special.quote)
         else if (golden) setMessage(golden.quote)
         else if (duplicates) setMessage(`かぶりが ${duplicates}体！種を ${duplicates * 5}個ゲット！`)
@@ -418,6 +430,7 @@ function App() {
     setBattleStarted(true)
     setBattleWon(false)
     setBattleLost(false)
+    setAttacking(false)
     setBattleMessage(`${stages[index].name} に出発！`)
   }
 
@@ -428,61 +441,85 @@ function App() {
 
   function jump() {
     if (!battleStarted || battleWon || battleLost || jumping) return
+
     setJumping(true)
     setPlayerY(1)
+
     window.setTimeout(() => {
       setPlayerY(0)
       setJumping(false)
     }, 550)
   }
 
-  function attack() {
+  function counterAttack() {
+    window.setTimeout(() => {
+      if (battleWon || battleLost) return
+
+      setPlayerHp(current => {
+        const next = Math.max(0, current - 1)
+
+        if (next === 0) {
+          setBattleLost(true)
+          setBattleMessage('HPがなくなった！もう一度挑戦しよう！')
+        } else {
+          setBattleMessage('敵の反撃！HPが1減った！')
+        }
+
+        return next
+      })
+
+      setAttacking(false)
+    }, 650)
+  }
+
+  function performAttack(damage: number) {
     if (!battleStarted || battleWon || battleLost || attacking) return
+
     setAttacking(true)
 
     if (enemyHp > 0) {
-      const next = Math.max(0, enemyHp - 1)
+      const next = Math.max(0, enemyHp - damage)
       setEnemyHp(next)
-      setBattleMessage(next === 0 ? '敵をたおした！ボスが現れた！' : 'こうげき！敵に1ダメージ！')
+
+      if (next === 0) {
+        setBattleMessage('敵をたおした！ボスが現れた！')
+        window.setTimeout(() => setAttacking(false), 400)
+      } else {
+        setBattleMessage(`こうげき！敵に${damage}ダメージ！`)
+        counterAttack()
+      }
     } else {
-      const next = Math.max(0, bossHp - 1)
+      const next = Math.max(0, bossHp - damage)
       setBossHp(next)
+
       if (next === 0) {
         setBattleWon(true)
-        setBattleMessage(`ステージクリア！ 🌱 ${activeStage.reward} Seedsを獲得！`)
+        setBattleMessage(`ステージクリア！ 🌱 ${activeStage.reward} Seeds獲得！`)
         setSave(prev => ({ ...prev, seeds: prev.seeds + activeStage.reward }))
+        setAttacking(false)
       } else {
-        setBattleMessage('ボスにこうげき！')
+        setBattleMessage(`ボスに${damage}ダメージ！`)
+        counterAttack()
       }
     }
+  }
 
-    window.setTimeout(() => setAttacking(false), 300)
+  function attack() {
+    performAttack(1)
   }
 
   function specialAttack() {
-    if (!battleStarted || battleWon || battleLost || attacking) return
-    setAttacking(true)
-    if (enemyHp > 0) {
-      const next = Math.max(0, enemyHp - 2)
-      setEnemyHp(next)
-      setBattleMessage('スペシャルこうげき！敵に2ダメージ！')
-    } else {
-      const next = Math.max(0, bossHp - 2)
-      setBossHp(next)
-      setBattleMessage(next === 0 ? `ボスをたおした！ 🌱 ${activeStage.reward} Seeds獲得！` : 'スペシャルこうげき！ボスに2ダメージ！')
-      if (next === 0) {
-        setBattleWon(true)
-        setSave(prev => ({ ...prev, seeds: prev.seeds + activeStage.reward }))
-      }
-    }
-    window.setTimeout(() => setAttacking(false), 450)
+    performAttack(2)
   }
 
   useEffect(() => {
     if (page !== 'battle' || !battleStarted || battleWon || battleLost) return
 
     const onKey = (e: KeyboardEvent) => {
-      if (['ArrowLeft', 'ArrowRight', ' ', 'a', 'd', 'j', 'k'].includes(e.key)) e.preventDefault()
+      if (['ArrowLeft', 'ArrowRight', ' ', 'a', 'd', 'j', 'k'].includes(e.key)) {
+        e.preventDefault()
+      }
+
       if (e.key === 'ArrowLeft' || e.key === 'a') move(-1)
       if (e.key === 'ArrowRight' || e.key === 'd') move(1)
       if (e.key === ' ') jump()
@@ -496,6 +533,7 @@ function App() {
 
   function resetSave() {
     if (!window.confirm('本当にセーブデータをリセットする？')) return
+
     setSave(initialSave)
     setLastResults([])
     setPreviewCharacter(null)
@@ -531,11 +569,13 @@ function App() {
                 <div className="capsule-bottom" />
                 <div className="capsule-line" />
               </div>
+
               {capsuleOpen && previewCharacter && (
                 <div className="capsule-reveal">
                   <CharacterArt character={previewCharacter} size={125} />
                 </div>
               )}
+
               {opening && <div className="sparkles">✦　✧　✦</div>}
               {capsuleOpen && <div className="open-flash" />}
             </div>
@@ -585,6 +625,7 @@ function App() {
               <h1>キャラ図鑑</h1>
               <p>集めたキャラをチェックしよう。</p>
             </div>
+
             <div className="filter-row">
               {(['ALL', 'N', 'R', 'SR', 'SSR'] as const).map(r => (
                 <button key={r} className={filter === r ? 'filter-active' : ''} onClick={() => setFilter(r)}>
@@ -592,6 +633,7 @@ function App() {
                 </button>
               ))}
             </div>
+
             <div className="collection-grid">
               {visibleCharacters.map(c => (
                 <div className="collection-card" key={c.id}>
@@ -613,10 +655,12 @@ function App() {
               <h1>ミッション</h1>
               <p>ミッションをクリアして種を集めよう。</p>
             </div>
+
             <div className="mission-list">
               {missions.map(m => {
                 const complete = isMissionComplete(m.id)
                 const claimed = save.claimed.includes(m.id)
+
                 return (
                   <div className="mission-card" key={m.id}>
                     <div className="mission-info">
@@ -646,10 +690,11 @@ function App() {
                 {stages.map((stage, i) => (
                   <div className="stage-card" key={stage.name}>
                     <div className="stage-preview" style={{ background: stage.background }}>
-                      <span>🗺️</span>
+                      <CharacterArt character={characters[stage.bossId]} size={65} />
                     </div>
                     <h3>{stage.name}</h3>
-                    <p>ボス：{stage.boss}</p>
+                    <p>敵：{characters[stage.enemyId].name}</p>
+                    <p>ボス：{characters[stage.bossId].name}</p>
                     <p>報酬：🌱 {stage.reward} Seeds</p>
                     <button onClick={() => startBattle(i)}>冒険スタート！</button>
                   </div>
@@ -663,38 +708,48 @@ function App() {
                   <b>{activeStage.name}</b>
                   <span>HP：{'❤️'.repeat(playerHp)}{'♡'.repeat(5 - playerHp)}</span>
                 </div>
+
                 <div className="battle-field" style={{ background: activeStage.background }}>
                   <div className="battle-cloud">☁️　　☁️</div>
-                  <div className="battle-player" style={{
-                    left: `${playerX}%`,
-                    bottom: playerY ? '48%' : '10%',
-                    transform: `translateX(-50%) ${attacking ? 'scale(1.15)' : ''}`
-                  }}>
+
+                  <div
+                    className="battle-player"
+                    style={{
+                      left: `${playerX}%`,
+                      bottom: playerY ? '48%' : '10%',
+                      transform: `translateX(-50%) ${attacking ? 'scale(1.15)' : ''}`
+                    }}
+                  >
                     <CharacterArt character={battleCharacter} size={76} />
                   </div>
+
                   {enemyHp > 0 ? (
                     <div className="battle-enemy">
-                      <div className="enemy-art">🟢</div>
-                      <b>{activeStage.enemy}</b>
+                      <CharacterArt character={characters[activeStage.enemyId]} size={85} />
+                      <b>{characters[activeStage.enemyId].name}</b>
                       <small>HP {enemyHp}</small>
                     </div>
                   ) : (
                     <div className="battle-enemy boss-enemy">
-                      <div className="enemy-art">👑</div>
-                      <b>{activeStage.boss}</b>
+                      <CharacterArt character={characters[activeStage.bossId]} size={105} />
+                      <b>{characters[activeStage.bossId].name}</b>
                       <small>HP {bossHp}</small>
                     </div>
                   )}
+
                   <div className="battle-ground" />
                 </div>
+
                 <div className="battle-message">{battleMessage}</div>
+
                 <div className="battle-controls">
-                  <button onClick={() => move(-1)}>◀ 左</button>
-                  <button onClick={jump}>⬆ ジャンプ</button>
-                  <button onClick={() => move(1)}>右 ▶</button>
-                  <button className="attack-button" onClick={attack}>👊 攻撃</button>
-                  <button className="special-attack" onClick={specialAttack}>⭐ 必殺技</button>
+                  <button onClick={() => move(-1)} disabled={battleWon || battleLost}>◀ 左</button>
+                  <button onClick={jump} disabled={battleWon || battleLost}>⬆ ジャンプ</button>
+                  <button onClick={() => move(1)} disabled={battleWon || battleLost}>右 ▶</button>
+                  <button className="attack-button" onClick={attack} disabled={attacking || battleWon || battleLost}>👊 攻撃</button>
+                  <button className="special-attack" onClick={specialAttack} disabled={attacking || battleWon || battleLost}>⭐ 必殺技</button>
                 </div>
+
                 <p className="battle-help">キーボード：← → 移動 ／ Space ジャンプ ／ J 攻撃 ／ K 必殺技</p>
 
                 {(battleWon || battleLost) && (
@@ -702,6 +757,9 @@ function App() {
                     <h2>{battleWon ? '🎉 STAGE CLEAR!' : 'もう一度チャレンジ！'}</h2>
                     <p>{battleMessage}</p>
                     <button onClick={() => setBattleStarted(false)}>ステージ選択へ戻る</button>
+                    {battleLost && (
+                      <button onClick={() => startBattle(stageIndex)}>もう一度挑戦！</button>
+                    )}
                     {battleWon && stageIndex < 2 && (
                       <button onClick={() => startBattle(stageIndex + 1)}>次のステージへ！</button>
                     )}
@@ -805,15 +863,14 @@ function App() {
         .stage-card { background:white; border:1px solid #ead9b7; border-radius:16px; padding:14px; text-align:center; }
         .stage-card h3 { font-size:15px; }
         .stage-card p { font-size:12px; }
-        .stage-preview { height:100px; border-radius:12px; display:grid; place-items:center; font-size:42px; }
+        .stage-preview { height:120px; border-radius:12px; display:flex; justify-content:center; align-items:center; overflow:hidden; }
         .battle-status { display:flex; justify-content:space-between; background:white; padding:14px; border-radius:12px; margin-bottom:10px; }
         .battle-field { height:330px; position:relative; overflow:hidden; border-radius:18px; border:4px solid white; box-shadow:0 4px 15px #0002; }
         .battle-cloud { position:absolute; top:20px; left:20%; font-size:28px; }
         .battle-ground { position:absolute; bottom:0; height:10%; width:100%; background:#6c5839; border-top:5px solid #8eae55; }
         .battle-player { position:absolute; z-index:3; transition:left .15s,bottom .15s; }
         .battle-enemy { position:absolute; z-index:2; right:12%; bottom:10%; display:flex; flex-direction:column; align-items:center; font-size:13px; }
-        .enemy-art { font-size:65px; filter:drop-shadow(0 4px 2px #0003); }
-        .boss-enemy .enemy-art { font-size:85px; }
+        .boss-enemy { transform:scale(1.05); transform-origin:bottom center; }
         .battle-controls { display:flex; justify-content:center; gap:9px; flex-wrap:wrap; margin:18px 0; }
         .battle-controls button { padding:14px 17px; background:#e8dfce; color:#443321; }
         .battle-controls .attack-button { background:#e8784c; color:white; }
